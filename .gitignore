@@ -1,0 +1,15 @@
+node_modules/
+dist/
+data/
+coverage/
+# CDP 探针用的 headless 浏览器临时用户目录（体积大、每次重建，勿入库）
+.edge-*/
+.cdp-profile/
+*.log
+.env
+.env.local
+.DS_Store
+.vscode/
+.idea/
+# UI 探针 / 截图脚本的临时输出目录（对外展示图统一放 docs/screenshots）
+/screenshots/

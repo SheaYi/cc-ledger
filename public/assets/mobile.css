@@ -1,0 +1,1622 @@
+/* ==========================================================================
+   CC记账 · 手机端样式层（≤1023px）
+   --------------------------------------------------------------------------
+   唯一依据：docs/00-DESIGN.md。纪律与 app.css 一致：只引 tokens.css 的变量，
+   不写死任何 hex / rgba；字重只用 300 / 400 / 600 / 700；letter-spacing 用 px。
+
+   ## 为什么单独一个文件
+   app.css 里的移动规则是「桌面布局塌成单列」的补丁，目标是**不坏**；
+   而手机要的是**顺手** —— 这两件事的判据不同，混在一处必然互相让步。
+   本文件在 app.css 之后加载，同特异性下由它拍板。
+
+   ## 八个方面的落点（对应用户给的清单）
+   · 视觉氛围：低密度、无装饰、层次靠面色切换（白卡 / 羊皮纸页底），
+     全系统不给卡片投影 —— 00-DESIGN「投影只给真正浮起的层」。
+   · 颜色：交互只有一个强调蓝；红绿只做收支正负的语义色，不参与可点击信号。
+   · 排版：17px 正文（Apple 的阅读节奏），标题 600，数字统一 tabular-nums。
+   · 组件：按钮 pill + 44px 底线，输入框 pill/44px，卡片 --r-lg + 16px 内边距，
+     导航 = 底部 5 槽（正中央是动作位，不是导航位）。
+   · 布局：8px 基准，页面左右 16px，卡片之间 12px —— 手机上「贴边」比「居中」好按。
+   · 深度：只给顶栏 / 底栏磨砂 + hairline，卡片一律 0 投影。
+   · 护栏：不给第二强调色、不给渐变、不给卡片阴影、不给 500 字重。
+   · 响应式：1023 / 640 / 419 三档；触控一律 ≥44px；安全区用 env() 兜。
+   ========================================================================== */
+
+/* ==========================================================================
+   零、基础态（所有宽度）：手机专属构件的默认值
+   --------------------------------------------------------------------------
+   本文件是手机层，但「桌面不显示」这件事必须写在**无条件**的规则里 ——
+   放进媒体查询就变成「桌面没这条规则 → 按默认显示」，正好反了。
+
+   `display: contents` 是这次改造的关键：折叠区在桌面上**不留盒子**，
+   内部控件直接参与父级 flex 排布，与改造前的桌面版式逐像素一致；
+   只有 ≤1023px 才把它变成真正的一块（可折叠）。
+   ========================================================================== */
+
+/**
+ * 手机专属：列表末尾的新建行、账单页折叠区的开关与收起入口。
+ *
+ * ⚠️ `.st-filter__more` 已从这份「桌面隐藏」名单里移出。
+ * 它原本只在窄屏出现，是因为旧版筛选面板在桌面**常驻展开**、没有可折叠的东西；
+ * 改成单卡片三选项后，「更多」就是三个选项之一，桌面也必须可见 ——
+ * 否则桌面用户面对的是一个不存在的开关，而筛选条件也无法收起。
+ * 展开区里的「收起」仍保持桌面隐藏：桌面上收起动作由「更多」自己承担
+ * （展开后它的文案会变成「收起」），不需要两个入口。
+ */
+.acct-add,
+.tx-more,
+.tx-pill--quiet,
+.st-filter__zone-collapse {
+  display: none;
+}
+
+/* 折叠区外壳：桌面不存在这个盒子（见上） */
+.tx-filters__pills {
+  display: contents;
+}
+
+/* ==========================================================================
+   零·乙、触屏系统复制菜单 / 文本选中：整体禁用（iPhone Safari 长按冲突）
+   --------------------------------------------------------------------------
+   问题：iPhone Safari 在长按时会先触发系统自带的两件事，与我们的自定义长按
+   手势（「记」带模板面板、账单行进选择态）打架：
+     ① 文字选择的放大镜 + 选中手柄（按住即现，≈100ms 起）；
+     ② 系统「复制 / 共享 / 查询」呼叫菜单（≈500ms 弹出），并派发 contextmenu。
+   我们的自定义长按在 400ms 已经打开自己的浮层，随后系统菜单又盖在上面，
+   就是用户看到的「冲突」。
+
+   修法两层（本块是 CSS 主修，JS 兜底见 chrome.js / transactions.js）：
+     · `-webkit-touch-callout: none` —— 关掉系统呼叫菜单，长按不再弹复制条；
+     · `-webkit-user-select: none` —— 关掉文本选中，长按不再起放大镜与蓝选。
+   只针对触屏（`hover: none` + `pointer: coarse`），桌面鼠标不受影响：
+   桌面上用户仍可正常框选、复制金额等文本。表单字段重新放开选中，
+   否则 iOS 上没法在输入框里编辑、定位光标、粘贴。
+   ========================================================================== */
+@media (hover: none) and (pointer: coarse) {
+  *,
+  *::before,
+  *::after {
+    -webkit-touch-callout: none;
+    -webkit-user-select: none;
+    user-select: none;
+  }
+
+  /* 输入框 / 文本域 / 下拉 / 可编辑区：恢复选中，保证可编辑与可粘贴 */
+  input,
+  textarea,
+  select,
+  [contenteditable] {
+    -webkit-user-select: text;
+    user-select: text;
+    -webkit-touch-callout: default;
+  }
+}
+
+/* ==========================================================================
+   一、≤1023px：平板竖屏与手机
+   ========================================================================== */
+@media (max-width: 1023px) {
+  :root {
+    --page-gutter: 12px; /* 紧凑化：20/16 太宽，账单行更易折行 */
+    --card-gap: 8px; /* 紧凑化：卡片间留白收到 8（spacing.sm 下限） */
+    --tabbar-h: 54px; /* 紧凑化：5 槽 + 抬升动作位，仍 ≥44 标签底线 */
+  }
+
+  /* ---------- 页面容器 ----------
+     顶栏（.app-bar）已移除：顶部安全区改由 .page 自己的 padding-top 承担，
+     否则刘海机型的内容会顶到状态栏底下。 */
+  .page {
+    padding: calc(8px + env(safe-area-inset-top, 0px)) var(--page-gutter)
+      calc(var(--tabbar-h) + env(safe-area-inset-bottom, 0px) + 36px);
+    gap: 12px;
+  }
+
+  /* 记账页不挂 TabBar（docs/13 §4.1 全屏页），底部留足空间让最后一行字段
+     在滚动到底时不被悬浮的操作条（约 68px 高 + 12px 间隙）挡住。 */
+  .page--compose {
+    padding: 8px var(--page-gutter)
+      calc(20px + 88px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .footer-min {
+    padding-bottom: calc(20px + var(--tabbar-h));
+  }
+
+  /* 记账页不挂 TabBar，但底部有一张 `position: fixed` 的悬浮操作栏
+     （68px 高 + 距底 12px）。`.footer-min` 挂在 `.shell__main` 上，
+     不受 `.page--compose` 的 `padding-bottom` 管；只按 TabBar 留 74px
+     会让页脚最后一行压在操作栏下面（390×844 实测重叠 82px）。
+     68 + 12 间隙 + 12 呼吸 = 92px，再让开 Home 指示条。 */
+  .page--compose ~ .footer-min {
+    padding-bottom: calc(92px + env(safe-area-inset-bottom, 0px));
+  }
+
+  /* 顶栏（.app-bar）已按设计移除：移动端顶部不再有固定的品牌条，
+     品牌与「记一笔」分别由侧栏（桌面）与底部 TabBar 动作位承担。 */
+
+  /* 头像字符（无图时取昵称首字）在圆内居中：grid 居中只管盒子，
+     字符本身还会被字体行高带偏，显式压掉行高才真正居中。 */
+  .avatar {
+    line-height: 1;
+  }
+
+  /* ---------- 底部导航（5 槽，正中央是动作位） ---------- */
+  .tabbar__inner {
+    height: var(--tabbar-h);
+  }
+
+  .tabbar__item {
+    gap: 2px;
+    /* 00-DESIGN 的 nav-link：12px / 400 / -0.12px */
+    font-size: 12px;
+    letter-spacing: -0.12px;
+    min-height: 44px;
+  }
+
+  .tabbar__item > svg {
+    width: 22px;
+    height: 22px;
+  }
+
+  .tabbar__compose-pill {
+    width: 52px;
+    height: 52px;
+    top: -12px;
+  }
+
+  /* ---------- 标题层：hero 降级（00-DESIGN：640px → 34px，419px → 28px） ---------- */
+  .page__hero h1,
+  .tt-display-md {
+    font-size: 24px;
+    line-height: 1.18;
+    letter-spacing: -0.36px;
+  }
+
+  .page__hero {
+    gap: 4px;
+  }
+
+  /* ---------- 卡片与区块：单列、12px 内边距、8px 呼吸（紧凑化） ---------- */
+  .card {
+    padding: 12px;
+  }
+
+  .stack,
+  .section {
+    gap: 8px;
+  }
+
+  .grid-cards,
+  .grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--card-gap);
+  }
+
+  /* 双列/三列的小指标在手机上保留「并排」——它们要横向比大小，
+     拆成上下两行反而看不出对比。 */
+  .tx-sum,
+  .flow-grid {
+    gap: 8px;
+  }
+
+  /* ---------- 触控底线：所有可点元素 ≥44px ---------- */
+  .btn,
+  .btn--sm,
+  .input,
+  .select,
+  .tx-pill,
+  .chip,
+  .segmented__item,
+  .pick-trigger {
+    min-height: 44px;
+  }
+
+  .btn--sm {
+    padding: 0 16px;
+  }
+
+  /* iOS 聚焦缩放：正文输入不小于 17px（= 00-DESIGN 的 body） */
+  .input,
+  .select {
+    font-size: 17px;
+  }
+
+  /* ---------- 筛选区：宁可换行，不要截断 ----------
+     桌面那套「三等分下拉」在 390px 下会把「全部类别」压成「全部类…」，
+     用户没法知道当前筛的是什么。手机上让它换行成整宽。 */
+  .tx-filters__row {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .tx-pill {
+    flex: 0 1 auto;
+    padding: 0 14px;
+  }
+
+  .st-filter__bar {
+    /* 强制一排，不换行：旧值 wrap 让「‹ 账期 › / 日期段 / 更多」在窄屏挤成两行，
+       违背 stats 页「默认只显示一行」的承诺。时间段最有弹性先收缩，日期段次之，
+       更多最短不可压（与 app.css ≤833 的弹性分配一致）。 */
+    flex-wrap: nowrap;
+    gap: 8px;
+  }
+
+  .st-filter__opt--time {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  .st-filter__opt--range {
+    flex: 0 1 auto;
+    min-width: 0;
+  }
+
+  /* 账期 / 日期段文字过长时省略号收尾，绝不溢出把这一行撑破 */
+  .st-filter__period-trigger,
+  .st-filter__range-trigger {
+    min-width: 0;
+  }
+
+  .st-filter__period,
+  .st-filter__range-text {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .st-filter__picks {
+    flex-wrap: wrap;
+    gap: 8px;
+    width: 100%;
+  }
+
+  .st-filter__picks > * {
+    flex: 1 1 46%;
+    min-width: 132px;
+  }
+
+  .st-filter__search,
+  .st-filter__kw {
+    width: 100%;
+  }
+
+  /**
+   * 账期不再是「独占一行居中的切换器」：它就是第一行三个选项里的第一个
+   * （`‹ 2026-10 ›`）。让它独占一行会把「默认只显示一行」的承诺作废，
+   * 而「当前看的是哪个月」这条信息已经由它自己写出来了。
+   */
+  .st-filter__period {
+    white-space: nowrap;
+  }
+
+  /* ======================================================================
+     账户页：只留账户组 + 账户列表
+     ======================================================================
+     页头那组「对账历史 / 新建分组 / 新建账户」在 358px 里三个挤一行会互相压字，
+     而这个页的主角是**账户本身** —— 动作不该压在内容上面开屏就占一行。
+     入口改到列表末尾（.acct-add）：单手操作时拇指本来就在屏幕下半部。 */
+  .page__hero [data-role='page-actions'] {
+    display: none;
+  }
+
+  /* 只隐藏**计数文案** —— 分组头上有名字、账户行上有余额与类型，
+     手机上再复述一遍是噪声。
+     但「显示已停用」开关**必须留着**：它是归档账户唯一的召回入口，
+     藏掉就等于手机上「归档后这个账户永远找不回来」。 */
+  [data-role='list-meta'] .list-meta__count {
+    display: none;
+  }
+
+  [data-role='list-meta'] {
+    justify-content: flex-end;
+  }
+
+  /* 列表内部块间距：与 .page 的块间距（16px）保持一档之差，层级清楚 */
+  .acct-list {
+    gap: var(--card-gap);
+  }
+
+  .acct-add {
+    display: flex;
+    align-items: center;
+    gap: var(--s-sm);
+    padding: 8px 8px 8px 16px;
+    border: 1px solid var(--c-hairline);
+    border-radius: var(--r-lg);
+    background: var(--c-canvas);
+  }
+
+  .acct-add .btn {
+    flex: 1 1 auto;
+  }
+
+  /* 「新建分组」低频：给足 44px 触控底线，但不跟「新建账户」抢分量
+     —— 交互色文字（00-DESIGN：唯一的「可点击」信号）而不是第二颗实心按钮。 */
+  .acct-add__link {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    padding: 0 4px;
+    border: 0;
+    background: transparent;
+    color: var(--c-primary);
+    font-size: 14px;
+    letter-spacing: -0.224px;
+  }
+
+  /* ======================================================================
+     账单页：搜索常驻，7 颗筛选 pill 收进折叠区
+     ====================================================================== */
+
+  /* 折叠区在手机上成为独立的一行（桌面是 display:contents，见文件头） */
+  .tx-filters__pills {
+    display: flex;
+    flex: 1 1 100%;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .tx-filters[data-more='off'] .tx-filters__pills {
+    display: none;
+  }
+
+  /* 面板是 pill 的下级：pill 收起来了，面板不能孤零零留在页面上 */
+  .tx-filters[data-more='off'] .tx-panel {
+    display: none;
+  }
+
+  /* 搜索框与「更多」同行。
+     app.css 在 ≤480px 让搜索独占一行（flex 1 1 100% + order -1）——
+     那是为「搜索 + 一排 pill」设计的。pill 收进折叠区之后，
+     这一行只剩搜索和「更多」两个，100% 会把「更多」挤到第二行去。 */
+  .tx-search {
+    flex: 1 1 auto;
+    min-width: 0;
+    order: 0;
+  }
+
+  /* 「更多」：与搜索框同行、右端。高度与搜索框一致（34px 是桌面精密件，
+     手机抬到 44px 触控底线），形状用 pill —— 它是这一行唯一的动作。 */
+  .tx-more {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    padding: 0 14px;
+    border: 1px solid var(--c-hairline);
+    border-radius: var(--r-pill);
+    background: var(--c-canvas);
+    color: var(--c-ink-muted-80);
+    font-size: 13px;
+    letter-spacing: -0.016em;
+  }
+
+  /* 有生效条件时高亮：折叠起来后，「列表为什么这么短」全靠这个角标回答 */
+  .tx-more.is-on {
+    border-color: var(--c-primary-focus);
+    background: var(--c-accent-2);
+    color: var(--c-primary);
+    font-weight: 600;
+  }
+
+  /* 展开态的收起入口：排在 pill 队尾，用户滑到哪儿都能原地收起 */
+  .tx-pill--quiet {
+    display: inline-flex;
+    color: var(--c-primary);
+  }
+
+  /* ---------- 账单列表：单列两行卡片，进一步收紧行高与组距（紧凑化） ----------
+     桌面那套 `.tx-row` 在 ≤833 已是两行卡片（app.css），这里只收内边距与组距，
+     不改动列布局与语义色（红绿）。组间距 24 → 12，行内边距 12 → 8 —— 整屏能多露出约 1.5 行。 */
+  .tx-day + .tx-day {
+    margin-top: 12px;
+  }
+
+  /* 日期头 = 通栏长条：与下方条目卡片拼成一张完整的分组卡。
+     层级靠**面色切换**承担（00-DESIGN：the color change itself is the divider）：
+     长条取页面底色 --c-parchment，条目卡取 --c-canvas —— 一灰一白，
+     接缝处不再叠描边；长条只有上/左/右三面的 hairline，作为分组卡的帽。
+     不再靠留白分层 —— 留白在手机上只会把列表拉长。
+     同时保持吸顶：长列表滚动时当前看的是哪一天始终钉在顶部，当日小计不丢；
+     顶部已无顶栏，本头 sticky 在安全区之下（刘海机型不钻到状态栏底下）。 */
+  .tx-day__head {
+    position: sticky;
+    top: env(safe-area-inset-top, 0px);
+    z-index: 5;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 0;
+    padding: 8px 12px;
+    background: var(--c-parchment);
+    border: 1px solid var(--c-hairline);
+    border-bottom: 0;
+    border-radius: var(--r-lg) var(--r-lg) 0 0;
+  }
+
+  /* 条目卡片接在长条下方：去掉上圆角与上边，接缝由长条的底边承担 */
+  .tx-day__body {
+    border-radius: 0 0 var(--r-lg) var(--r-lg);
+    border-top: 0;
+  }
+
+  .tx-row {
+    padding: 8px 12px;
+  }
+
+  /* 日期头与当日小计在同一条基线上，紧凑但层次清楚：
+     日期 caption-strong（14 / 600），星期与小计 fine-print（12px）。
+     ⚠️ 长条底色是 --c-parchment：12px 的次级字必须用 ink-muted-80，
+     ink-muted-48 在羊皮纸底只有 4.23:1（白底是 4.60:1），会掉到 AA 线下。 */
+  .tx-day__date {
+    font-size: 14px;
+    color: var(--c-ink);
+  }
+
+  .tx-day__wd,
+  .tx-day__sum,
+  .tx-day__count {
+    font-size: 12px;
+    color: var(--c-ink-muted-80);
+  }
+
+  /* 可点行的按压反馈：手机上「按下去有反应」比桌面更需要。
+     复用既有 hover 的轻微底色（--c-soft-fill），只切到按下态，
+     不引入新色、不改布局，纯触感打磨。 */
+  .tx-row:active,
+  .acct-row:active,
+  .ledger-card:active,
+  .tag-card:active {
+    background: var(--c-soft-fill);
+  }
+
+  /* ======================================================================
+     统计页：页头动作整行移除，筛选与搜索收进折叠区
+     ======================================================================
+     导出 / 导入是「拿着结果去干活」，不该在看结果之前先占一行。
+     账单页顶部已有「导出」，导入也可从对账明细进入，手机上不缺入口。 */
+  .page__hero [data-role='report-actions'] {
+    display: none;
+  }
+
+  /**
+   * 展开区在窄屏**仍然是内嵌信息区**（羊皮纸底 + 1px 细边框），不再摊平成透明。
+   * 摊平是旧版「桌面常驻展开」的遗留 —— 那时它只是换行后的一段控件；
+   * 现在它是点「更多」才出现的一块信息区，摊平之后边界消失，
+   * 用户看不出这几枚下拉是「展开出来的」还是本来就在那儿。
+   */
+  .st-filter__zone {
+    flex: 1 1 100%;
+    gap: var(--s-xs);
+  }
+
+  .st-filter__zone[data-more='off'] {
+    display: none;
+  }
+
+  /* 展开区里：下拉保持手机上既有的「两枚一行」（min-width:132px 已验证），
+     搜索框独占一行 —— 它要能容下「搜索对象 / 名称 / 商家」这串 placeholder。 */
+  .st-filter__picks,
+  .st-filter__search {
+    flex: 1 1 100%;
+  }
+
+  /**
+   * 账期给「更多」让出宽度：基准尺寸必须是 **0** 而不是 auto。
+   * auto 的基准是内容宽度（`‹ 2026-10 ›` 的 max-content），
+   * 加上「更多」就超过一行，「更多」会被挤到第二行。
+   */
+  .st-filter__period-trigger {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+
+  /* 「更多」常驻可见（它不在横滑的 seg 里）。
+     圆角与日期段触发器一致（--r-sm）：三者是同一行的同一级选项，
+     只有它用胶囊圆角会让它看起来像另一种控件。 */
+  .st-filter__more {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    padding: 0 14px;
+    border: 1px solid var(--c-hairline);
+    border-radius: var(--r-sm);
+    background: var(--c-canvas);
+    color: var(--c-ink-muted-80);
+    font-size: 13px;
+    letter-spacing: -0.016em;
+  }
+
+  .st-filter__more.is-on {
+    border-color: var(--c-primary-focus);
+    background: var(--c-accent-2);
+    color: var(--c-primary);
+    font-weight: 600;
+  }
+
+  .st-filter__zone-collapse {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    padding: 0 4px;
+    border: 0;
+    background: transparent;
+    color: var(--c-primary);
+    font-size: 14px;
+    letter-spacing: -0.224px;
+  }
+
+  /* ---------- 记账页 ---------- */
+  .compose__card {
+    padding: 12px;
+  }
+
+  /* 块内字段间距 12 → 8（00-DESIGN spacing.xs）：桌面上一条卡片里
+     字段少、留白够；手机上同屏要塞下金额/账户/名称/日期/时间，
+     12px 的块内 + 12px 的块间叠起来就成了「空荡荡的一大块」。 */
+  .compose__block {
+    gap: 8px;
+  }
+
+  .field-row {
+    flex-wrap: wrap;
+    gap: 12px;
+  }
+
+  .field-row > .field {
+    flex: 1 1 100%;
+    min-width: 0;
+  }
+
+  /* ---------- 成组字段：手机上仍并排，不跟着上面的规则整行堆叠 ----------
+     两组成对字段（手续费 / 折扣、日期 / 时间）拆成上下两行会丢掉「它们是一对」
+     这件事：手续费与折扣会被读成两个互不相干的金额，日期与时间则变成长长一列。
+     并排是成熟记账 App 的通用习惯（金额的两个修正项占一行、发生时刻占一行），
+     同时省下约一行的高度给上面的金额与账户。
+     `flex: 1 1 0`（不是 auto）：auto 的基准是 max-content，窄屏上会顶破行宽。 */
+  .field-row--fee,
+  .field-row--when {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: 8px 12px;
+  }
+
+  .field-row--fee > .field,
+  .field-row--when > .field {
+    flex: 1 1 0;
+    width: auto;
+    min-width: 0;
+  }
+
+  /* 半行宽的输入框塞不下 20px 的左右内距（00-DESIGN search-input 的原值），
+     收到 spacing.sm = 12px 才不会把「2026-10-27」挤出可视区。 */
+  .field-row--fee .input,
+  .field-row--when .input {
+    padding: 0 12px;
+  }
+
+  .amount-input {
+    height: 54px;
+    font-size: 26px;
+  }
+
+  /* ---------- 日期 / 时间框：不许顶出卡片 ----------
+     `input[type=date]` / `[type=time]` 是**有内在最小宽度**的控件：
+     Chromium 会把它压到容器宽度以内，但 WebKit（iOS Safari）不会 ——
+     它按 `min-content` 撑开，窄屏上就把框顶到卡片外面去（右边缘超出、
+     日历图标被切）。这条只给 iOS：其它内核本来就对，改了反而可能丢样式。
+     三条一起才生效：
+       ① 把 input 的最小宽度归零（去掉 WebKit 的 min-content 下限）
+       ② 关掉原生外观，改用我们自己的 hairline + 圆角语法
+       ③ 值区左对齐 —— 默认居中时它会在窄框里把两边都顶出去 */
+  @supports (-webkit-touch-callout: none) {
+    input[type='date'],
+    input[type='time'] {
+      min-width: 0;
+      -webkit-appearance: none;
+      appearance: none;
+      text-align: left;
+    }
+
+    input[type='date']::-webkit-datetime-edit,
+    input[type='time']::-webkit-datetime-edit {
+      min-width: 0;
+      padding: 0;
+    }
+
+    input[type='date']::-webkit-date-and-time-value {
+      min-width: 0;
+      text-align: left;
+    }
+  }
+
+  /* ---------- 类型/分类浮层：横滑带里的分组不许被压 ----------
+     窄屏下「类型」列是横滑 pill 带：`.mega__col--type` 是 flex row，
+     里面的两个 `.mega__group`（常用 / 债权债务）也是 flex row。
+     group 默认 `flex-shrink: 1`，带子超宽时 group 会被压扁，
+     而它内部的 pill 是 `flex: none` 压不动 —— 于是 pill 溢出 group 边界，
+     「转账」和「应收款项」在带上叠在一起（实测重叠 36×44px）。
+     分组本身不收缩，超宽交给外层带子横滑，才是这套语法的本意。 */
+  .mega__col--type .mega__group,
+  .mega__col--parent .mega__list {
+    flex: none;
+  }
+
+  /* 段间距：桌面用 20px 上内边距做分隔，手机上连续字段之间这个数偏宽
+     （名称 → 日期 实测 ≈ 44px）。00-DESIGN 的 spacing.sm = 12px 足够。 */
+  .compose__block + .compose__block {
+    padding-top: 8px;
+  }
+
+  /* 「这次实际动了多少钱」的即时预览：桌面用 `visibility: hidden` 保留占位，
+     免得金额一填进来整页往上跳；但手机上它是**空的**时候也吃掉 40px，
+     于是「名称」和「日期」之间凭空多出一块（实测 85px）。
+     手机屏幕是按「屏」计的，为一条还没出现的提示留位置不划算 ——
+     这里直接不占位，出现时的那一次位移远小于长期占着的空白。 */
+  .preview[data-hidden='true'] {
+    display: none;
+  }
+
+  .preview {
+    padding: 8px 12px;
+  }
+
+  /* 复选框本体是系统控件（16px，改不动），触控靠**整行 label** 撑到 44px ——
+     手指点的从来是那行字，不是那个方框。 */
+  label:has(> input[type='checkbox']),
+  label:has(> input[type='radio']) {
+    min-height: 44px;
+  }
+
+  /* 提交条：**和它上面的卡片同宽、同圆角、同描边**。
+     之前它是「左右吃掉页面留白、只收上方两角」的贴底抽屉 —— 宽度比卡片宽 24px、
+     圆角也只有上面两个，在一列卡片末尾读起来像另一套构件（像浏览器底栏而不是表单的一部分）。
+     提交条读起来必须仍是这张表单的最后一行，所以宽度与圆角都回归卡片节奏。 */
+  .action-bar {
+    /**
+     * ⚠️ 必须是 `fixed`，**不能回到 `sticky`**。
+     *
+     * sticky 的硬约束是「元素不能超出它的包含块」：操作栏是 `.compose__form`
+     * 的最后一个子元素，页面滚到底时 form 底边进入视口，sticky 就被迫离开
+     * 屏幕底部、跟着内容往上滑 —— 实测 390×844 下滚到底上移 227px，正是
+     * 「调起输入法后保存/取消那一排卡片跟着整体页面上下滑动」的现象。
+     * fixed 脱离文档流、没有包含块底边，滚到哪儿都钉在可视区底部。
+     *
+     * iOS Safari 的 fixed 错位由 app.js 用 visualViewport 写进的
+     * `--keyboard-height` 解决（同时扣掉 `vv.offsetTop` 补偿页面平移），
+     * 不需要在这里为了回避历史 bug 而退回 sticky。
+     */
+    position: fixed;
+    /* 与上方卡片同宽：`.compose` 是 `max-width:720px` 居中，`.page` 有
+       --page-gutter 内边距。视口宽时左右留白 = (100vw - 720px)/2，窄时
+       就是 gutter —— 取两者较大值，正好对齐卡片左右缘（probe:mobile 守门）。 */
+    left: max(var(--page-gutter), calc((100vw - 720px) / 2));
+    right: max(var(--page-gutter), calc((100vw - 720px) / 2));
+    /**
+     * **悬浮间隙（而不是贴死底部）**：用 `bottom` 抬高整张卡片，让它浮在屏幕底部之上，
+     * 与下方留出 12px 的呼吸感（之前是 `bottom: 0`，在 safe-area 为 0 的设备上直接贴底）。
+     *
+     * 同时把键盘适配从「外边距相减」搬到这里：`max(safe-area, 键盘高)` 保证
+     * —— 没弹键盘时离 Home 指示条留 safe-area；弹起键盘时直接浮到键盘顶上 12px。
+     * 键盘高度来自 `--keyboard-height`（app.js 用 visualViewport 写）。
+     */
+    bottom: calc(12px + max(env(safe-area-inset-bottom, 0px), var(--keyboard-height, 0px)));
+    z-index: 10;
+    /**
+     * ⚠️ **安全区必须用外边距让开，不能加进 padding-bottom**。
+     *
+     * 加进 padding 的后果（iOS 上 safe-area ≈ 34px）：卡片自己被撑高 34px，
+     * 而它是 `bottom: 0` 贴底的 —— 多出来的高度全落在屏幕最底部，
+     * 于是**下边框与两个下圆角被推到 Home 指示条那一条里**：
+     * 用户看到的就是「这张卡片高度不对，边框溢出去了」。
+     * 安全区是**屏幕**的属性，不是卡片内边距的属性，所以它属于卡片外。
+     * （键盘/安全区的让位已挪进上面的 `bottom`，这里外边距归零。）
+     */
+    margin: 0;
+    padding: 12px 16px;
+    /* 高度回到卡片节奏：上下 12 + 44 的按钮 = 68，与同页其它按钮行同高；
+       不写死 height，由 44px 的触控底线撑出来，免得以后按钮变高被裁。 */
+    min-height: 68px;
+    border-radius: var(--r-lg);
+    border: 1px solid var(--c-hairline);
+    background: var(--c-frost-bg-strong);
+    -webkit-backdrop-filter: var(--frost-blur);
+    backdrop-filter: var(--frost-blur);
+  }
+
+  /* 提交是这个屏唯一的主动作：吃掉剩余宽度，拇指最容易够到的右侧最大块留给它 */
+  .action-bar__summary {
+    flex: 1 1 auto;
+    min-width: 0;
+    /* 与右侧两个 44px 按钮同一条中线：摘要是两行文字，不撑高时垂直居中 */
+    min-height: 44px;
+    justify-content: center;
+  }
+
+  .action-bar .btn[type='submit'] {
+    flex: 1 1 auto;
+    min-width: 96px;
+  }
+
+  /* `.page > *` 的 enter-rise 进场动画在 420ms 内给 `.compose` 挂上
+     `transform: translateY(8px)`。任何非 none 的 transform 都会成为
+     `position: fixed` 的包含块 —— 那时操作栏会相对 1461px 高的表单定位，
+     入场瞬间直接闪到屏幕外。记账页容器只淡入、不上浮，fixed 才始终相对视口。 */
+  .page--compose > .compose {
+    animation-name: fade-in;
+  }
+
+  /* ---------- 列表行：手机上手指要能整行点（紧凑化） ---------- */
+  .acct-row,
+  .ledger-card,
+  .tag-card {
+    min-height: 52px;
+    padding-top: 8px;
+    padding-bottom: 8px;
+  }
+
+  /* 详情页 / 报表里的横向滚动区：贴边滚动，别留内边距把首列切掉 */
+  .table-scroll,
+  .rank-table-wrap {
+    margin-inline: calc(var(--page-gutter) * -1);
+    padding-inline: var(--page-gutter);
+    overflow-x: auto;
+  }
+
+  /* ========================================================================
+     手机首页（方向 A · 钱包优先）—— views/mobile-home.js
+     ------------------------------------------------------------------------
+     顺序即优先级：结论（净资产 + 走势）→ 本月收支 → 记一笔 → 账户 → 最近记账。
+     桌面端不存在这些 DOM（renderOverview 按 isCompact() 分派），
+     所以本段不需要「桌面隐藏」的反向规则。
+     ======================================================================== */
+
+  /* ① 净资产 hero —— 全页唯一的反转面。
+     00-DESIGN 允许 hero/brand panel 用 --c-hero-panel，其他地方一律不给：
+     「深色和反白」是一次性的强调，用多了就没有强调了。 */
+  .mh-hero {
+    position: relative;
+    padding: 20px 20px 0;
+    border-radius: var(--r-lg);
+    background: var(--c-hero-panel);
+    color: var(--c-on-dark);
+    overflow: hidden;
+  }
+
+  .mh-hero__head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    min-height: 44px;
+  }
+
+  .mh-hero__lb {
+    font-size: 14px;
+    font-weight: 400;
+    letter-spacing: 0.4px;
+    color: var(--c-on-dark-2);
+  }
+
+  /* hero 右上角的「＋」：44×44 触控区（比视觉大一圈）。
+     它不是装饰件 —— 看完余额立刻想补记一笔是最常见的心流，
+     而在统计页去掉导出/导入时判过的同一条原则：**动作要在视线所在的位置**。 */
+  .mh-hero__add {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    /* content-box + 6px padding = 44×44 触控区包着一个 32px 的视觉圆。
+       写成 width:44px 会把「看的圆」也撑成 44px，在 hero 右上角嫌笨重。 */
+    box-sizing: content-box;
+    width: 32px;
+    height: 32px;
+    margin: -6px -6px -6px 0;
+    padding: 6px;
+    border-radius: var(--r-full);
+    background: var(--c-on-dark-chip);
+    color: var(--c-on-dark-1);
+    transition: transform var(--d-press) var(--e-standard);
+  }
+
+  .mh-hero__add:active {
+    transform: scale(var(--press-scale));
+  }
+
+  /* 300 字重只给这一个数字（00-DESIGN：.networth__value 是全站唯一用 300 的地方）。
+     大字号 + 细字重 = 金额的量级感；17px 正文用它反而发虚。 */
+  .mh-hero__val {
+    margin-top: 4px;
+    font-size: 34px;
+    font-weight: 300;
+    line-height: 1.15;
+    letter-spacing: -0.5px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .mh-hero__sub {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 16px;
+    margin-top: 8px;
+    font-size: 13px;
+    font-weight: 400;
+    color: var(--c-on-dark-3);
+  }
+
+  .mh-hero__sub b {
+    font-weight: 600;
+    color: var(--c-on-dark-1);
+  }
+
+  /* 30 天走势：撑满 hero 宽度、吃掉左右内边距，让线一直画到卡片边缘。
+     currentColor 让它自动继承 hero 的反白色，暗色主题下不用改任何值。 */
+  .mh-spark {
+    display: block;
+    width: calc(100% + 40px);
+    height: 34px;
+    margin: 12px -20px 0;
+    color: var(--c-on-dark-1);
+  }
+
+  .mh-spark--empty {
+    height: auto;
+    margin-bottom: 16px;
+    padding: 0 0 16px;
+    font-size: 12px;
+    font-weight: 400;
+    color: var(--c-on-dark-3);
+  }
+
+  /* ② 本月收支：三格等分，靠 gap 分栏而不是竖分割线
+     （00-DESIGN 的软分隔只给「面的内部」，三级数据同属一张「面」）。 */
+  .mh-flow {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .mh-flow__cell {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    /* 三格都要 ≥44px：手指落在金额上，也该落在下一格之外 */
+    min-height: 56px;
+    padding: 12px;
+    border-radius: var(--r-card);
+    background: var(--c-canvas);
+    border: 1px solid var(--c-hairline);
+    transition: transform var(--d-press) var(--e-standard);
+  }
+
+  .mh-flow__cell:active {
+    transform: scale(var(--press-scale));
+  }
+
+  .mh-flow__lb {
+    font-size: 12px;
+    font-weight: 400;
+    letter-spacing: 0.2px;
+    color: var(--c-ink-muted-48);
+  }
+
+  .mh-flow__v {
+    font-size: 16px;
+    font-weight: 600;
+    line-height: 1.25;
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* 三格同面：结余不再靠底色「抬出来」。
+     之前用 parchment 让结余格比两侧深一档，本意是强调结论，
+     但三格是同一级的三个数字（花多少 / 进多少 / 剩多少），
+     给其中一格换底色会让读的人以为它是另一种数据。
+     结论地位靠**顺序**（放最后）和**有符号色**（正绿负红）表达，不动面。 */
+  .mh-flow__cell--net {
+    background: var(--c-canvas);
+  }
+
+  /* ③ 记一笔：整条主按钮。它和 dock 中心的「记」不是重复件 ——
+     dock 在拇指区服务「随时想记」，这条在第一屏末尾服务「看完余额想记」。 */
+  .mh-cta {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    min-height: 48px;
+    border-radius: var(--r-pill);
+    background: var(--c-primary-fill);
+    color: var(--c-on-primary);
+    font-size: 16px;
+    font-weight: 600;
+    letter-spacing: 0.2px;
+    transition: transform var(--d-press) var(--e-standard);
+  }
+
+  .mh-cta:active {
+    transform: scale(var(--press-scale));
+  }
+
+  /* ④ / ⑤ 区块头：标题在左、「全部 ›」在右。
+     右侧这一条必须 ≥44px 高 —— 它是这页唯一的次级出口。 */
+  .mh-sec__head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    min-height: 32px;
+    margin-bottom: 4px;
+  }
+
+  .mh-sec__t {
+    margin: 0;
+    font-size: 17px;
+    font-weight: 600;
+    letter-spacing: -0.2px;
+  }
+
+  .mh-sec__more {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    min-height: 44px;
+    padding-right: 2px;
+    font-size: 13px;
+    font-weight: 400;
+    color: var(--c-primary);
+  }
+
+  .mh-sec__more svg {
+    opacity: 0.5;
+  }
+
+  /* 列表行：图标 · 名称 · 金额 · 箭头。
+     金额列用 tabular-nums 防止位数变化时左右抖动，但名称列必须
+     min-width:0 才能在长名字时省略，而不是把金额挤出卡片。 */
+  .mh-acct-row,
+  .mh-tx {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-height: 56px;
+    padding: 12px 16px;
+    border-top: 1px solid var(--c-divider-soft);
+  }
+
+  .mh-acct-row:first-child,
+  .mh-tx:first-child {
+    border-top: 0;
+  }
+
+  /* 行首图标：**首页 / 账单页共用这一条规则**，两页的圆形底不会长成两个样子。
+     （账单行的 `.tx-row__icon` 桌面是 26px，手机上抬到与首页一致的 32px ——
+      手机上它是行的第一个视觉落点，26px 在 56px 的行高里显得缩。） */
+  .mh-acct-row__icon,
+  .mh-tx__icon,
+  .tx-row__icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 auto;
+    width: 32px;
+    height: 32px;
+    border-radius: var(--r-sm);
+    background: var(--c-parchment);
+    color: var(--c-ink-muted-80);
+  }
+
+  .mh-acct-row__name {
+    font-size: 15px;
+    font-weight: 400;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .mh-tx__main {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  .mh-tx__name {
+    font-size: 15px;
+    font-weight: 400;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .mh-tx__sub {
+    font-size: 12px;
+    font-weight: 400;
+    color: var(--c-ink-muted-48);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .mh-acct-row__val,
+  .mh-tx__amt {
+    flex: 0 0 auto;
+    margin-left: auto;
+    font-size: 15px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    text-align: right;
+  }
+
+  .mh-acct-row__go {
+    display: inline-flex;
+    flex: 0 0 auto;
+    color: var(--c-ink-muted-48);
+    opacity: 0.6;
+  }
+
+  .mh-empty {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+    padding: 20px 16px;
+  }
+
+  /* 账户消费一览：名称 / 类型各占半行（app.css ≤833 的 6 栅格）。
+     ⚠️ 必须覆盖桌面 `.tbl--acct` 的 `width:30%/16%` —— 那是给整宽表格定列的，
+     手机改成 6 栅格后名称占左半(3 列)、类型占右半(3 列)；桌面定宽会把名称
+     卡在 30%≈105px 里被省略号截断（图 2）。改 `width:auto` 让栅格轨道决定宽度，
+     常规银行名一行放得下、完整显示；只剩极长名才省略号兜底。 */
+  .report-grid .tbl--acct td:nth-child(1),
+  .report-grid .tbl--acct td:nth-child(2) {
+    width: auto;
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+}
+
+/* ==========================================================================
+   三·补、≤833px：日期段弹层居中（图 1）
+   ========================================================================== */
+@media (max-width: 833px) {
+  /**
+   * 日期段弹层：手机上改为**相对整条筛选栏水平居中**的浮层。
+   *
+   * 旧规则 `.st-filter__opt--range .st-filter__pop { left:auto; right:0 }`
+   * 让弹层以「日期段」触发器右缘为锚向左展开 —— 屏幕上看着贴左边、右边空一大块，
+   * 既没居中、宽度也随触发器位置忽大忽小（图 1）。
+   *
+   * 做法：把定位上下文从窄的 opt--range 让给整宽 `.st-filter__bar`（position:relative），
+   * 弹层 `left:50% + translateX(-50%)` 就相对整条栏（≈屏幕中轴）居中；
+   * 宽度锁定在 `100vw-32px` 内，左右对称、大小稳定。
+   * 触发器 / 取消 / 确定仍正常开合（弹层仍是 range-card 子节点，外部点击照关）。
+   */
+  .st-filter__bar {
+    position: relative;
+  }
+
+  .st-filter__opt--range {
+    position: static;
+  }
+
+  .st-filter__opt--range .st-filter__pop {
+    position: absolute;
+    left: 50%;
+    right: auto;
+    top: calc(100% + 8px);
+    bottom: auto;
+    transform: translateX(-50%);
+    width: min(340px, calc(100vw - 32px));
+    max-width: calc(100vw - 32px);
+  }
+}
+
+/* ==========================================================================
+   二、≤640px：手机（00-DESIGN 的 Phone 档）
+   ========================================================================== */
+@media (max-width: 640px) {
+  .page__hero h1,
+  .tt-display-md {
+    font-size: 24px;
+  }
+
+  /* 页面级操作（对账历史 / 新建分组 / 新建账户、导出 / 导入）在窄屏并排放不下，
+     整行铺开、等分宽度 —— pill 是 00-DESIGN 里唯一的「动作」语法，
+     三个并排挤在 358px 里会让「新建账户」缩成半截。 */
+  .page__hero .row--between > .row,
+  .page__hero .row--between > .row--md {
+    width: 100%;
+  }
+
+  .page__hero .row > .btn,
+  .page__hero .row--md > .btn {
+    flex: 1 1 auto;
+    min-width: 0;
+    padding-inline: 12px;
+  }
+
+  /* 段头：标题与操作各占一行，避免「标题被按钮挤成两行」 */
+  .section__head {
+    flex-wrap: wrap;
+    row-gap: 8px;
+  }
+
+  .section__head > h2 {
+    flex: 1 1 100%;
+  }
+
+  .card {
+    padding: 12px;
+  }
+
+  /* 「支出 / 收入 / 结余」必须同一行 —— 这三项是拿来横向比的，
+     折成两行（结余独占）就失去了「一眼看收支差」的意义。
+     三列等分 + 数值降到 caption-strong（14px / 600）+ 列间距收到 8px，
+     390px 下每列约 114px，六位金额带千分位也不折行。 */
+  .tx-sum {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .tx-sum__value {
+    font-size: 14px;
+  }
+}
+
+/* ==========================================================================
+   三、≤419px：小屏手机（00-DESIGN 的 Small phone 档）
+   ========================================================================== */
+@media (max-width: 419px) {
+  :root {
+    --page-gutter: 12px;
+  }
+
+  .page__hero h1,
+  .tt-display-md {
+    font-size: 22px;
+  }
+
+  .tabbar__item {
+    font-size: 11px;
+  }
+
+  .amount-input {
+    height: 52px;
+    font-size: 24px;
+  }
+
+  /**
+   * ≤419px（iPhone SE / 小屏安卓）：筛选区必须**挤进一行**。
+   *
+   * 「‹ 2026-10 ›」「日期段」「更多」三项实测量下来是 402px，而 `.card` 扣掉
+   * 左右各 24px 内边距后只剩 327–340px —— 差的那点会让它 wrap 成两行，
+   * 「默认只显示一行」的承诺就作废了。
+   *
+   * 顺序按「谁最能压缩」来砍：组间距 → 控件内边距 → 账期触发器里的下拉箭头
+   * （点的是整颗按钮，箭头只是装饰）—— **不动任何一处文字**，
+   * 缩次要元素可以，把「2026-10」截成「2026-1…」不行。
+   */
+  .st-filter__bar {
+    gap: var(--s-xxs);
+  }
+
+  /**
+   * ‹ › 是这一行里**唯一可压缩的空白**：BB 的 .btn--sm 给了 32px 宽，
+   * 而里面只有一个字符。收到 28px 两个共省 8px，仍高于 44px 触控底线（高度没动）。
+   */
+  .st-filter__opt--time .btn--icon {
+    width: 28px;
+    padding: 0;
+  }
+
+  .st-filter__period {
+    font-size: 12px;
+  }
+
+  .st-filter__opt--time {
+    gap: 4px;
+  }
+
+  .st-filter__period-trigger,
+  .st-filter__range-trigger {
+    padding: 0 var(--s-xs);
+  }
+
+  .st-filter__period-trigger .st-filter__caret {
+    display: none;
+  }
+
+  /**
+   * 「更多」是这一行里最后一个压缩位：图标 + 两字已经是最短的自述，
+   * 只能收内边距（16 → 12 → 8 三级递减，跟着屏宽走）。
+   */
+  .st-filter__more {
+    padding: 0 var(--s-xs);
+  }
+}
+
+/* ==================================================================== *
+ * docs/16 预算重设计：窄屏浮层与五阶段布局
+ * 本文件只放 max-width 媒体段；桌面定义一律留在 app.css。
+ * 预算页的 modal 在窄屏仍是视口居中卡片 —— 不贴底、不铺满、不做侧边栏。
+ * ==================================================================== */
+
+@media (max-width: 1023px) {
+  .ov-modal,
+  .ov-modal--closing {
+    padding: var(--s-sm);
+  }
+
+  .ov-modal__panel,
+  .ov-modal--wide .ov-modal__panel {
+    width: min(560px, 100%);
+    max-height: min(84dvh, 760px);
+    border-radius: var(--r-lg);
+  }
+
+  .ov-modal__panel--confirm {
+    width: min(420px, 100%);
+  }
+
+  .ov-foot .btn {
+    min-height: var(--h-ctl);
+  }
+
+  /** 五个阶段在窄屏横滑，但每项仍等宽分摊可见区域 */
+  .bdg2-tabs {
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .bdg2-tabs__item {
+    flex: 1 1 0;
+    /* 五项均分容器宽度：原先 min-width:72px 会让 5×72 超出 358px 容器，
+       “复盘”被切一半且出现横向滚动条 */
+    min-width: 0;
+    min-height: var(--h-ctl);
+  }
+
+  .bdg2-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .bdg2-card {
+    padding: var(--s-md);
+  }
+
+  /** 每行改成「名称独占一行 + 四格数值两列 + 操作独占一行」 */
+  .bdg2-row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--s-xs) var(--s-sm);
+  }
+
+  .bdg2-row__name,
+  .bdg2-row__acts {
+    grid-column: 1 / -1;
+  }
+
+  .bdg2-row__num {
+    text-align: left;
+  }
+
+  .bdg2-row__acts {
+    justify-content: flex-start;
+    flex-wrap: wrap;
+  }
+
+  .bdg2-row__acts .btn {
+    min-height: var(--h-ctl);
+  }
+
+  .bdg2-tbl {
+    min-width: 620px;
+  }
+
+  .bdg2-trend {
+    gap: 2px;
+  }
+
+  .bdg2-trend__label {
+    font-size: 10px; /* micro-legal 档，不低于文档下限 */
+  }
+}
+
+/* ==========================================================================
+   预算页交互三件套（月份日历 / 类型+定位菜单 / 表单行对齐）的窄屏形态
+   --------------------------------------------------------------------------
+   桌面是 112px 标签列，390px 屏撑不住：收成 88px，控件仍是 1fr，
+   所有输入框左边线依旧对齐；触控目标一律不低于 --h-ctl。
+   ========================================================================== */
+@media (max-width: 1023px) {
+  .mcal-trigger,
+  .mcal__nav,
+  .mcal__cell,
+  .mcal__today {
+    min-height: var(--h-ctl);
+  }
+
+  /* 手机默认 17px 输入字号，触发按钮跟齐，避免同一排控件字一大一小 */
+  .mcal-trigger {
+    font-size: 17px;
+  }
+
+  .bdg2-form__row {
+    grid-template-columns: 88px minmax(0, 1fr);
+    gap: var(--s-xs);
+  }
+
+  .bdg2-form .pick-trigger {
+    min-height: var(--h-ctl);
+  }
+
+  .bdg2-method {
+    align-items: center;
+  }
+
+  .bdg2-method__acts {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+
+  .bdg2-method__acts .btn {
+    min-height: var(--h-ctl);
+  }
+
+  .bsp .mega__item,
+  .bsp .mega__navitem,
+  .bsp .option-chip {
+    min-height: var(--h-ctl);
+  }
+
+  /* 三列级联在窄屏依次垂直排成三行：类型 / 一级分类 / 二级分类。
+     每行内部用 flex-wrap 自然换行，不横滑、不裁切——保证窄屏下
+     内容全部可见、不重叠、不横向溢出，滚动统一交给 .bsp__body。 */
+  .bsp__panes.mega__panes {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto auto auto;
+    align-items: stretch;
+  }
+
+  .bsp__panes .bsp__col {
+    overflow: visible;
+    padding: var(--s-sm) var(--s-md);
+  }
+
+  /* 三行之间用分隔线区分，读起来是清晰的三段而不是糊在一起 */
+  .bsp__col + .bsp__col {
+    border-top: 1px solid var(--c-divider-soft);
+  }
+
+  /* 每行标题保留（明确这一段是类型 / 定位 / 二级分类） */
+  .bsp__col .mega__col-title {
+    display: block;
+    padding: 0 0 6px;
+  }
+
+  /* 类型 / 一级分类：pill 化后换行铺开，去掉 hint 省高度 */
+  .bsp__col--type .mega__item-hint {
+    display: none;
+  }
+
+  .bsp__col--type .mega__list,
+  .bsp__col--parent .mega__list,
+  .bsp__col--leaf .mega__grid {
+    display: flex;
+    flex-direction: row;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .bsp .mega__item,
+  .bsp .mega__navitem {
+    flex: none;
+    width: auto;
+    max-width: 100%;
+    padding: 0 14px;
+    border: 1px solid var(--c-hairline);
+    border-radius: var(--r-pill);
+  }
+
+  .bsp .mega__item.is-on,
+  .bsp .mega__navitem.is-on {
+    border-color: var(--c-primary-focus);
+  }
+
+  /* 二级分类 chips 同样换行，长名字不撑破容器 */
+  .bsp .option-chip {
+    max-width: 100%;
+  }
+}
+
+@media (max-width: 640px) {
+  .bdg2-form__row {
+    grid-template-columns: 84px minmax(0, 1fr);
+  }
+
+  .bdg2-form__label {
+    font-size: 14px; /* caption 档，与桌面同阶，不再单独缩到 12px */
+  }
+}
+
+@media (max-width: 833px) {
+  /* 一行放不下「分类 + 金额 + 删除」三格：分类独占一行，金额与删除并排 */
+  .bdg2-alloc__row {
+    grid-template-columns: minmax(0, 1fr) var(--h-ctl);
+  }
+
+  .bdg2-alloc__pick {
+    grid-column: 1 / -1;
+  }
+
+  .bdg2-alloc__amount {
+    grid-column: 1;
+  }
+
+  .bdg2-alloc__remove {
+    grid-column: 2;
+  }
+
+  .bdg2-alloc__head {
+    flex-wrap: wrap;
+  }
+
+  .bdg2-alloc__head .btn,
+  .bdg2-alloc__pick,
+  .bdg2-alloc__remove {
+    min-height: var(--h-ctl);
+  }
+
+  /**
+   * 就地选择控件（月份日历 / 类型+定位菜单 / 三级分类菜单）在窄屏统一成
+   * 视口内水平、垂直居中的卡片：外壳铺满视口做遮罩，卡片本身居中悬浮。
+   * 仍是不占层的气泡，不会撞「弹窗最多两层」；点外壳即按「点外部」收起。
+   * !important 是为了盖掉 openPopover 按锚点算出的内联 left/top/width。
+   */
+  .ov-pop--center.ov-pop--menu {
+    position: fixed;
+    inset: 0 !important;
+    width: auto !important;
+    max-width: none !important;
+    max-height: none;
+    display: grid;
+    place-items: center;
+    padding: var(--s-sm);
+    background: transparent;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+    overflow: visible;
+  }
+
+  .ov-pop--center.ov-pop--menu::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    background: rgba(0, 0, 0, 0.28);
+    backdrop-filter: saturate(160%) blur(2px);
+    -webkit-backdrop-filter: saturate(160%) blur(2px);
+    pointer-events: none;
+  }
+
+  .ov-pop--center.ov-pop--menu > .mcal,
+  .ov-pop--center.ov-pop--menu > .bsp,
+  .ov-pop--center.ov-pop--menu > .mega--pick {
+    position: relative;
+    z-index: 1;
+    width: min(560px, 100%);
+    max-width: none;
+    max-height: min(84dvh, 720px);
+    overflow-y: auto;
+    background: var(--c-canvas);
+    border: 1px solid var(--c-hairline);
+    border-radius: var(--r-lg);
+    box-shadow: var(--shadow-overlay);
+    animation: modal-in var(--d-state) var(--e-standard);
+  }
+
+  /**
+   * .bsp / .mega--pick 内部各有 .bsp__body / .mega__panes 滚动区。外壳若也
+   * overflow-y:auto，就变成双层滚动容器：触屏滑动容易落在外层（外层其实没内容
+   * 可滚），iOS 上表现为「弹出来了但上下滑不动」。让内层独占滚动，外壳只裁圆角。
+   * .mcal 没有内部滚动区，保留上面的 auto，横屏极矮时仍能看全 12 个月。
+   */
+  .ov-pop--center.ov-pop--menu > .bsp,
+  .ov-pop--center.ov-pop--menu > .mega--pick {
+    overflow: hidden;
+  }
+}
+
+/* ==========================================================================
+   体验走查修复（unslop · 2026-12-19）
+   ① 预算页头「刷新」被页面级动作的等分规则拉成半屏宽；
+   ② 预算「五种编制方法」说明文字被右侧按钮挤成 5 行；
+   ③ 首页三格收支金额 / 标签折行（¥ 与数字分家）。
+   ========================================================================== */
+@media (max-width: 640px) {
+  /* 页面级动作等分只针对 hero 的直属动作行；嵌套在 .row 内的工具按钮
+     （如预算页月份旁的「刷新」）保持内容宽，不再被拉成胶囊长条。 */
+  .page__hero .row > .row > .btn {
+    flex: 0 0 auto;
+    padding-inline: 12px;
+  }
+
+  /* 「名称 + 说明」整行 → 两个动作一行：说明不再被挤成 5 行窄柱 */
+  .bdg2-method {
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--s-xs);
+  }
+
+  .bdg2-method__acts {
+    justify-content: flex-start;
+  }
+}
+
+/* 首页收支格：标签一行、金额整体不折行；货币符降一档，数字仍 tabular */
+.mh-flow__lb {
+  white-space: nowrap;
+}
+
+.mh-flow__v {
+  white-space: nowrap;
+  min-width: 0;
+}
+
+.mh-flow__cur {
+  margin-right: 1px;
+  font-size: 0.72em;
+  font-weight: 500;
+}
+
+@media (max-width: 419px) {
+  .mh-flow__v {
+    font-size: 15px;
+    letter-spacing: -0.2px;
+  }
+}
+
+/* ==========================================================================
+   走查修复（2026-12-19 夜）
+   ① 账单页筛选面板展开时取消工具条 sticky，panel 高于视口时页面可正常下滑；
+   ② 统计筛选：日期段进入折叠区后的弹层定位（相对全宽的日期段行居中）；
+   ③ 单本账本卡在手机/平板铺满容器，不再受桌面 320px 槽宽限制。
+   ========================================================================== */
+@media (max-width: 1023px) {
+  /* 分类网格等筛选面板可高于视口：sticky 工具条会把下半截钉在屏外，导致「无法下滑」 */
+  .tx-toolbar.is-panel-open {
+    position: static;
+  }
+
+  .grid-cards:has(> .ledger-card:only-child) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 833px) {
+  .st-filter__opt--range {
+    position: relative;
+  }
+
+  .st-filter__opt--range .st-filter__pop {
+    position: absolute;
+    left: 50%;
+    right: auto;
+    top: calc(100% + 8px);
+    bottom: auto;
+    transform: translateX(-50%);
+    width: min(340px, calc(100vw - 32px));
+    max-width: calc(100vw - 32px);
+  }
+}
